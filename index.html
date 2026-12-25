@@ -81,7 +81,7 @@
             success: function (res) {
               line('成功获取授权码 code：' + res.code, 'ok');
               line('正在向服务端核验飞书身份 …');
-              fetch('/api/auth?code=' + encodeURIComponent(res.code), { cache: 'no-store' })
+              fetch('/.netlify/functions/auth?code=' + encodeURIComponent(res.code), { cache: 'no-store' })
                 .then(function (r) { return r.json(); })
                 .then(function (data) {
                   if (!data || !data.ok) {
