@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>飞书免登最小验证</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 32px 16px; font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif; background: #f5f7fa; color: #1f2937; }
+    .card { max-width: 620px; margin: 0 auto; background: #fff; border: 1px solid #e5eaf1; border-radius: 12px; padding: 24px; }
+    h1 { margin: 0 0 6px; font-size: 20px; }
+    p.sub { margin: 0 0 20px; color: #64748b; font-size: 13px; line-height: 1.6; }
+    label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px; }
+    input { width: 100%; height: 36px; padding: 0 10px; border: 1px solid #d5dce6; border-radius: 6px; font-size: 13px; }
+    button { margin-top: 14px; height: 36px; padding: 0 18px; border: 0; border-radius: 6px; background: #2b72e8; color: #fff; font-size: 13px; cursor: pointer; }
+    button:hover { background: #1d58bd; }
+    .box { margin-top: 18px; padding: 12px 14px; border-radius: 8px; background: #f8fafc; border: 1px solid #e5eaf1; font-size: 12px; line-height: 1.7; word-break: break-all; }
+    .box b { color: #0f172a; }
+    .ok { color: #15803d; font-weight: 600; }
+    .err { color: #c2410c; font-weight: 600; }
+    code { background: #eef2f7; padding: 1px 5px; border-radius: 4px; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>飞书免登最小验证</h1>
+    <p class="sub">仅用于验证「免费托管地址 → 飞书账号免登 → 获取授权码」是否跑通。请在<strong>飞书客户端内</strong>从工作台打开本页。</p>
+
+    <label for="appId">应用 App ID（飞书开发者后台「凭证与基础信息」中复制）</label>
+    <input id="appId" type="text" value="cli_aba4a2d977b8dd3c" placeholder="cli_xxxxxxxx" autocomplete="off">
+    <button id="btnGo" type="button">获取免登授权码</button>
+    <button id="btnEnv" type="button" style="background:#64748b;margin-left:8px;">检查环境</button>
+
+    <div class="box" id="out">
+      <b>当前页面地址：</b><span id="curUrl"></span><br>
+      <b>环境提示：</b>等待检测…
+    </div>
+  </div>
+  <script>
+    (function () {
+      var out = document.getElementById('out');
+      var curUrl = document.getElementById('curUrl');
+      var appIdInput = document.getElementById('appId');
+      curUrl.textContent = window.location.href.split('?')[0].split('#')[0];
+
+      function line(text, cls) {
+        var d = document.createElement('div');
+        d.style.marginTop = '8px';
+        d.className = cls || '';
+        d.textContent = text;
+        out.appendChild(d);
+      }
+
+      document.getElementById('btnEnv').onclick = function () {
+        out.innerHTML = '';
+        var base = document.createElement('div');
+        base.innerHTML = '<b>当前页面地址：</b><span id="curUrl"></span>';
+        out.appendChild(base);
+        document.getElementById('curUrl').textContent = window.location.href.split('?')[0].split('#')[0];
+        line('window.h5sdk: ' + (window.h5sdk ? '已注入（飞书客户端内）' : '未注入（请在飞书内打开）'), window.h5sdk ? 'ok' : 'err');
+        line('window.tt: ' + (window.tt ? '已注入' : '未注入'), window.tt ? 'ok' : 'err');
+        line('window.tt.requestAuthCode: ' + (window.tt && window.tt.requestAuthCode ? '可用' : '不可用'), (window.tt && window.tt.requestAuthCode) ? 'ok' : 'err');
+      };
+
+      document.getElementById('btnGo').onclick = function () {
+        var appId = appIdInput.value.trim();
+        out.innerHTML = '';
+        var base = document.createElement('div');
+        base.innerHTML = '<b>当前页面地址：</b><span></span>';
+        out.appendChild(base);
+        base.querySelector('span').textContent = window.location.href.split('?')[0].split('#')[0];
+
+        if (!appId) { line('请先填写 App ID', 'err'); return; }
+        if (!window.h5sdk || !window.tt) { line('未在飞书客户端内打开，或 H5 可信域名未生效', 'err'); return; }
+
+        line('正在调用 window.h5sdk.ready …');
+        window.h5sdk.ready(function () {
+          line('h5sdk.ready 已触发，正在请求免登授权码 …');
+          window.tt.requestAuthCode({
+            appId: appId,
+            success: function (res) {
+              line('成功获取授权码 code：' + res.code, 'ok');
+              line('正在向服务端核验飞书身份 …');
+              fetch('/api/auth?code=' + encodeURIComponent(res.code), { cache: 'no-store' })
+                .then(function (r) { return r.json(); })
+                .then(function (data) {
+                  if (!data || !data.ok) {
+                    line('身份核验失败：' + JSON.stringify(data), 'err');
+                    return;
+                  }
+                  line('飞书身份核验通过 ✅', 'ok');
+                  line('姓名：' + (data.name || '（未返回）'), 'ok');
+                  line('open_id：' + data.open_id, 'ok');
+                  line('白名单状态：' + (data.whitelist_configured ? (data.in_whitelist ? '在白名单内' : '不在白名单内') : '尚未配置白名单（验证阶段）'), 'ok');
+                })
+                .catch(function (e) {
+                  line('调用服务端失败：' + String(e), 'err');
+                });
+            },
+            fail: function (err) {
+              line('失败：' + JSON.stringify(err), 'err');
+              if (err && err.errno === 10235) { line('原因：开发者后台未配置重定向 URL。', 'err'); }
+              if (err && err.errno === 10236) { line('原因：当前页面地址不在重定向 URL 列表中，请把上方「当前页面地址」原样填入（末尾带 /）。', 'err'); }
+              if (err && err.errno === 10228) { line('原因：应用对该用户不可见，请检查可用范围与版本发布状态。', 'err'); }
+            }
+          });
+        });
+      };
+    })();
+  </script>
+</body>
+</html>
